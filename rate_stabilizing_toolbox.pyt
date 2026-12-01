@@ -158,17 +158,33 @@ class RST:
         age_std_groups = parameters[8]
 
         # Restrict age groups to only those present within data
-        data_ageGrp_info  = arcpy_extras.get_fieldInfo(data_url.valueAsText, data_ageGrp_id.valueAsText)
-        if data_ageGrp_info.exists:
+        data_ageGrp_info = arcpy_extras.get_fieldInfo(
+            data_url.valueAsText, data_ageGrp_id.valueAsText
+        )
+        if data_ageGrp_info.exists and data_ageGrp_info.list:
             ageGrp_unique = list(set(data_ageGrp_info.list))
 
-            grp_notValid = [group for group in ageGrp_unique if group not in census.constants.AGE_GROUPS]
+            grp_notValid = [
+                group
+                for group in ageGrp_unique
+                if group not in census.constants.AGE_GROUPS
+            ]
 
-            if len(grp_notValid) == 0:
-                lvs = sorted([int(group.split("-")[0]) for group in ageGrp_unique if group != "85up"])
-                uvs = sorted([int(group.split("-")[1]) if group != "85up" else 85 for group in ageGrp_unique])
-                age_std_groups.filters[0].list = [str(lv) for lv in lvs[:-1]]
-                age_std_groups.filters[1].list = ["up" if uv == 85 else str(uv) for uv in uvs[1:]]
+            if len(grp_notValid) == 0 and len(ageGrp_unique) > 1:
+                lvs = sorted([
+                    int(group.split("-")[0])
+                    for group in ageGrp_unique
+                    if group != "85up"
+                ])
+                uvs = sorted([
+                    int(group.split("-")[1]) if group != "85up" else 85
+                    for group in ageGrp_unique
+                ])
+                if len(lvs) > 1 and len(uvs) > 1:
+                    age_std_groups.filters[0].list = [str(lv) for lv in lvs[:-1]]
+                    age_std_groups.filters[1].list = [
+                        "up" if uv == 85 else str(uv) for uv in uvs[1:]
+                    ]
 
         return
 
@@ -187,18 +203,30 @@ class RST:
         age_std_groups = parameters[8]
 
         data_fields_name = arcpy_extras.get_valueTableValues(data_fields)[0]
-        data_region_info = arcpy_extras.get_fieldInfo(data_url.valueAsText, data_fields_name[0])
-        data_event_info = arcpy_extras.get_fieldInfo(data_url.valueAsText, data_fields_name[1])
-        data_pop_info  = arcpy_extras.get_fieldInfo(data_url.valueAsText, data_fields_name[2])
-        data_ageGrp_info  = arcpy_extras.get_fieldInfo(data_url.valueAsText, data_ageGrp_id.valueAsText)
+        data_region_info = arcpy_extras.get_fieldInfo(
+            data_url.valueAsText, data_fields_name[0]
+        )
+        data_event_info = arcpy_extras.get_fieldInfo(
+            data_url.valueAsText, data_fields_name[1]
+        )
+        data_pop_info = arcpy_extras.get_fieldInfo(
+            data_url.valueAsText, data_fields_name[2]
+        )
+        data_ageGrp_info = arcpy_extras.get_fieldInfo(
+            data_url.valueAsText, data_ageGrp_id.valueAsText
+        )
         feature_fields_name = arcpy_extras.get_valueTableValues(feature_fields)[0]
-        feature_region_info = arcpy_extras.get_fieldInfo(feature_url.valueAsText, feature_fields_name[0])
+        feature_region_info = arcpy_extras.get_fieldInfo(
+            feature_url.valueAsText, feature_fields_name[0]
+        )
         age_std_groups_vals = arcpy_extras.get_valueTableValues(age_std_groups)
-        additional_opt_vals = arcpy_extras.get_valueTableValues(additional_opt)
+        additional_opt_vals = arcpy_extras.get_valueTableValues(additional_opt)[0]
 
-        # Tell user high 
-        if additional_opt_vals[3] in ["Medium", "High"]:
-            additional_opt.setWarningMessage("Medium and high iteration settings can take 10+ minutes on large datasets (1,000+ records).")
+        # Tell user high
+        if len(additional_opt_vals) > 3 and additional_opt_vals[3] in ["Medium", "High"]:
+            additional_opt.setWarningMessage(
+                "Medium and high iteration settings can take 10+ minutes on large datasets (1,000+ records)."
+            )
 
         # Check if all fields are filled in for age standardization
         if data_ageGrp_info.name is None and (std_pop_yr.valueAsText is not None or age_std_groups.valueAsText is not None):
