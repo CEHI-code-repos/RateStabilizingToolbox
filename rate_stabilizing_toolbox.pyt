@@ -340,6 +340,14 @@ class RST:
                 elif len(set(regions_ageGrp_n)) != 1:
                     data_ageGrp_id.setErrorMessage("All Regions must have the same Age Groups.")
 
+        if (feature_region_info.exists and not feature_fields.hasError() and 
+            len(feature_region_info.list) != len(set(feature_region_info.list))):
+            seen = set()
+            dup_rows = [i for i, x in enumerate(feature_region_info.list) if x in seen or seen.add(x)]
+            err = "Input Feature Region ID Field must not contain duplicate values. See "
+            err += arcpy_extras.row_string(dup_rows) + "."
+            feature_fields.setErrorMessage(err)
+
         # Check for duplicate standardized age groups
         age_std_groups_vals = [tuple(group) for group in age_std_groups_vals]
         if len(set(age_std_groups_vals)) != len(age_std_groups_vals):
