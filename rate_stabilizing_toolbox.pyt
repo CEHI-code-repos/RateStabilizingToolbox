@@ -983,7 +983,7 @@ class CDR:
         param_out_table = arcpy.Parameter(
             displayName="Output Table",
             name="OutputTable",
-            datatype="GPTableView",
+            datatype="DETable",
             parameterType="Required",
             direction="Output"
         )
@@ -1010,7 +1010,7 @@ class CDR:
         param_out_feature = arcpy.Parameter(
             displayName="Output Feature",
             name="OutputFeature",
-            datatype="GPFeatureLayer",
+            datatype="DEFeatureClass",
             parameterType="Optional",
             direction="Output",
             category="Geography (optional)"
