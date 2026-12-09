@@ -3,11 +3,15 @@ import arcpy
 import numpy as np
 import pandas as pd
 import os
+import re
+import requests
 
 import arcpy_extras
 import census
 import model
 
+_KEY_CACHE = {}
+_CENSUS_KEY_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 
 class Toolbox:
     def __init__(self):
@@ -950,6 +954,31 @@ class CDR:
         with open(self.api_key_file_path, 'w') as f:
             f.write(api_key.strip())
 
+    def is_valid_api_key(self, key):
+        """Test a Census API key against a lightweight endpoint and cache the result."""
+        if not key:
+            return False
+
+        key = key.strip()
+
+        if not _CENSUS_KEY_PATTERN.match(key):
+            return False
+
+        if key in _KEY_CACHE:
+            return _KEY_CACHE[key]
+
+        url = "https://api.census.gov/data/2020/dec/pl"
+        params = {"get": "NAME", "for": "state:01", "key": key}
+
+        try:
+            resp = requests.get(url, params=params, timeout=5)
+            is_valid = resp.status_code == 200 and isinstance(resp.json(), list)
+        except (requests.RequestException, ValueError):
+            is_valid = False
+
+        _KEY_CACHE[key] = is_valid
+        return is_valid
+
     def getParameterInfo(self):
         """Define the tool parameters."""
 
@@ -1071,10 +1100,14 @@ class CDR:
         else:
             geom_type.filter.list = ["TIGER", "Cartographic"]
 
-        req_api_key = self.get_stored_api_key()
-        if req_api_key:
+        stored_key = self.get_stored_api_key()
+        if stored_key and self.is_valid_api_key(stored_key):
             api_key.enabled = False
             api_key.value = None
+        else:
+            api_key.enabled = True
+            if stored_key and not api_key.altered:
+                api_key.value = stored_key
         
         return
 
@@ -1101,9 +1134,21 @@ class CDR:
         if req_out_feature:
             arcpy_extras.set_parameterRequired(geom_type)
         
-        req_api_key = self.get_stored_api_key()
-        if req_api_key is None:
+        stored_key = self.get_stored_api_key()
+        if not (stored_key and self.is_valid_api_key(stored_key)):
             arcpy_extras.set_parameterRequired(api_key)
+            entered_key = api_key.valueAsText
+
+            if entered_key and not self.is_valid_api_key(entered_key):
+                if entered_key == stored_key:
+                    api_key.setErrorMessage(
+                        "Your stored API key is invalid or has not been activated yet. "
+                        "Please activate it or enter a working API key."
+                    )
+                else:
+                    api_key.setErrorMessage(
+                        "The entered API key is invalid or has not been activated yet."
+                    )
 
         return
 
