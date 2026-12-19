@@ -367,7 +367,7 @@ class RST:
             zeros_even_age_groups = [age_group for age_group, n in totals.items() if n == 0]
             if zeros_even_age_groups:
                 err = "All Age Groups must have at least one event within them. See "
-                err += ", "", ".join(zeros_even_age_groups)
+                err += ", ".join(zeros_even_age_groups)
                 data_ageGrp_id.setErrorMessage(err)
             
         if data_ageGrp_info.exists and not data_ageGrp_id.hasError():
@@ -470,7 +470,7 @@ class RST:
                 lv_index = [i for i, grp in enumerate(census.constants.AGE_GROUPS) if grp.startswith(lv)][0]
                 uv_index = [i for i, grp in enumerate(census.constants.AGE_GROUPS) if grp.endswith(uv)][0]
                 age_std_groups_arr.append(census.constants.AGE_GROUPS[lv_index:(uv_index + 1)])
-                age_std_groups_names.append( lv + ("to" + uv if uv != "85up" else "up") )
+                age_std_groups_names.append(lv + ("to" + uv if uv != "85up" else "up"))
 
         # Read in data
         data = arcpy_extras.get_pandas(data_url.valueAsText, data_fields_name)
