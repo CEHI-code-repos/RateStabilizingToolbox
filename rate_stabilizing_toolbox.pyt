@@ -114,6 +114,27 @@ class RST:
         param_age_std_groups.filters[1].type = "ValueList"
         param_age_std_groups.filters[1].list = ["14", "24", "34", "44", "54", "64", "74", "84", "up"]
         
+        param_input_adjacency_table = arcpy.Parameter(
+            displayName="Input Adjacency Table",
+            name="InputAdjacencyTable",
+            datatype="GPTableView",
+            parameterType="Optional",
+            direction="Input",
+            category="Adjacency (Optional)"
+        )
+
+        param_input_adjacency_fields = arcpy.Parameter(
+            displayName="Input Adjacency Table Fields",
+            name="InputAdjacencyTableFields",
+            datatype="GPValueTable",
+            parameterType="Optional",
+            direction="Input",
+            category="Adjacency (Optional)"
+        )
+        param_input_adjacency_fields.parameterDependencies = [param_input_adjacency_table.name]
+        param_input_adjacency_fields.columns = [['Field', 'Source Region ID'], ['Field', 'Neighbor Region ID']]
+        param_input_adjacency_fields.controlCLSID = '{1A1CA7EC-A47A-4187-A15C-6EDBA4FE0CF7}'
+
         params_add = arcpy.Parameter(
             displayName="Additional Options",
             name="AdditionalOptions",
@@ -138,7 +159,9 @@ class RST:
             param_out_table,
             param_age_grp_field,
             param_std_pop_yr,
-            param_age_std_groups
+            param_age_std_groups,
+            param_input_adjacency_table,
+            param_input_adjacency_fields
         ]
         return params
 
@@ -160,6 +183,8 @@ class RST:
         data_ageGrp_id = parameters[6]
         std_pop_yr = parameters[7]
         age_std_groups = parameters[8]
+        adjacency_url = parameters[9]
+        adjacency_fields = parameters[10]
 
         # Restrict age groups to only those present within data
         data_ageGrp_info = arcpy_extras.get_fieldInfo(
@@ -205,6 +230,8 @@ class RST:
         data_ageGrp_id = parameters[6]
         std_pop_yr = parameters[7]
         age_std_groups = parameters[8]
+        adjacency_url = parameters[9]
+        adjacency_fields = parameters[10]
 
         data_fields_name = arcpy_extras.get_valueTableValues(data_fields)[0]
         data_region_info = arcpy_extras.get_fieldInfo(
@@ -225,6 +252,13 @@ class RST:
         )
         age_std_groups_vals = arcpy_extras.get_valueTableValues(age_std_groups)
         additional_opt_vals = arcpy_extras.get_valueTableValues(additional_opt)[0]
+        adjacency_fields_name = arcpy_extras.get_valueTableValues(adjacency_fields)[0]
+        adjacency_source_info = arcpy_extras.get_fieldInfo(
+            adjacency_url.valueAsText, adjacency_fields_name[0]
+        )
+        adjacency_neighbor_info = arcpy_extras.get_fieldInfo(
+            adjacency_url.valueAsText, adjacency_fields_name[1]
+        )
 
         # Tell user high
         if len(additional_opt_vals) > 3 and additional_opt_vals[3] in ["Medium", "High"]:
@@ -239,6 +273,11 @@ class RST:
             arcpy_extras.set_parameterRequired(std_pop_yr)
         if age_std_groups.valueAsText is None and (data_ageGrp_info.name is not None or std_pop_yr.valueAsText is not None):
             arcpy_extras.set_valueTableRequired(age_std_groups)
+
+        if adjacency_url.valueAsText is None and adjacency_fields.valueAsText is not None:
+            arcpy_extras.set_parameterRequired(adjacency_url)
+        if adjacency_fields.valueAsText is None and adjacency_url.valueAsText is not None:
+            arcpy_extras.set_valueTableRequired(adjacency_fields)
 
         # Check for Nulls
         if data_region_info.exists and None in data_region_info.list:
@@ -261,6 +300,14 @@ class RST:
             err = "Input Feature Region ID Field must not contain Null values. See "
             err += arcpy_extras.row_string([i for i, elem in enumerate(feature_region_info.list) if elem is None]) + "."
             data_fields.setErrorMessage(err)
+        if adjacency_source_info.exists and None in adjacency_source_info.list:
+            err = "Input Adjacency Table Source Region ID Field must not contain Null values. See "
+            err += arcpy_extras.row_string([i for i, elem in enumerate(adjacency_source_info.list) if elem is None]) + "."
+            adjacency_fields.setErrorMessage(err)
+        if adjacency_neighbor_info.exists and None in adjacency_neighbor_info.list:
+            err = "Input Adjacency Table Neighbor Region ID Field must not contain Null values. See "
+            err += arcpy_extras.row_string([i for i, elem in enumerate(adjacency_neighbor_info.list) if elem is None]) + "."
+            adjacency_fields.setErrorMessage(err)
         
         # Check for data types
         if data_region_info.exists and data_region_info.type not in ["SmallInteger", "Integer", "BigInteger", "String"]:
@@ -356,7 +403,31 @@ class RST:
         age_std_groups_vals = [tuple(group) for group in age_std_groups_vals]
         if len(set(age_std_groups_vals)) != len(age_std_groups_vals):
             age_std_groups.setErrorMessage("Standardized Age Groups must not be repeated.")
-            
+
+        if (feature_region_info.exists and not feature_fields.hasError() and 
+            adjacency_source_info.exists and adjacency_neighbor_info.exists):
+            if adjacency_source_info.type != feature_region_info.type:
+                adjacency_fields.setErrorMessage("Input Adjacency Table Source Region ID Field type must match Input Feature Region ID Field type.")
+            elif adjacency_neighbor_info.type != feature_region_info.type:
+                adjacency_fields.setErrorMessage("Input Adjacency Table Neighbor Region ID Field type must match Input Feature Region ID Field type.")
+            else:
+                adjacency_regions = set(adjacency_source_info.list) | set(adjacency_neighbor_info.list)
+                feature_regions = set(feature_region_info.list)
+
+                adjacency_regions_w_relationship = {
+                    x
+                    for a, b in zip(
+                        adjacency_source_info.list, adjacency_neighbor_info.list
+                    )
+                    if a != b
+                    for x in (a, b)
+                }
+
+                if bool(adjacency_regions - feature_regions):
+                    adjacency_fields.setErrorMessage("Input Adjacency Table Fields must only contain values present in Input Feature Region ID Field.")
+                elif bool(feature_regions - adjacency_regions_w_relationship):
+                    adjacency_fields.setErrorMessage("Every Input Feature Region ID must have at least one non-self adjacent Region ID.")
+
         return
 
     def execute(self, parameters, messages):
@@ -372,6 +443,8 @@ class RST:
         data_ageGrp_id = parameters[6]
         std_pop_yr = parameters[7]
         age_std_groups = parameters[8]
+        adjacency_url = parameters[9]
+        adjacency_fields = parameters[10]
         
         data_fields_name = arcpy_extras.get_valueTableValues(data_fields)[0]
         if data_ageGrp_id.valueAsText is not None:
@@ -429,28 +502,66 @@ class RST:
             std_pop = std_pop[np.isin(census.constants.AGE_GROUPS, age_groups)]
 
         # Create adjacency matrix
-        arcpy.AddMessage("Creating adjacency matrix ...")
-        arcpy.management.Sort(in_dataset = feature_url.valueAsText, out_dataset = r"in_memory\feature", sort_field = feature_region_name + " ASCENDING")
-        arcpy.management.AddField(in_table=r"in_memory\feature", field_name="NUM_REGION", field_type="LONG")
-        with arcpy.da.UpdateCursor(r"in_memory\feature", ["NUM_REGION"]) as cursor:
-            for index, row in enumerate(cursor):
-                row[0] = index + 1
-                cursor.updateRow(row)
-        arcpy.analysis.PolygonNeighbors(in_features=r"in_memory\feature", out_table=r"in_memory\adjTable", in_fields="NUM_REGION")
-        adj_table = arcpy.da.TableToNumPyArray(r"in_memory\adjTable", ("src_NUM_REGION", "nbr_NUM_REGION"))
-        adj_table = np.array([*adj_table.astype(object)]) 
-        arcpy.management.Delete(r"in_memory\feature")
-        arcpy.management.Delete(r"in_memory\adjTable")
-        adj_dict = {}
-        for source, neighbor in adj_table:
-            adj_dict.setdefault(source, []).append(neighbor)
-        adj = list(adj_dict.values())
+        index_of = {region: i for i, region in enumerate(regions)}
+        adj_sets = [set() for _ in range(len(regions))]
 
-        # Error if a region has no adjacent regions 
+        if adjacency_url.valueAsText is not None:
+            adjacency_fields_name = arcpy_extras.get_valueTableValues(adjacency_fields)[0]
+            adjacency_source_info = arcpy_extras.get_fieldInfo(
+                adjacency_url.valueAsText, adjacency_fields_name[0]
+            )
+            adjacency_neighbor_info = arcpy_extras.get_fieldInfo(
+                adjacency_url.valueAsText, adjacency_fields_name[1]
+            )
+            pairs = zip(adjacency_source_info.list, adjacency_neighbor_info.list)
+        else:
+            messages.addMessage("Creating adjacency matrix ...")
+            temp_adj_table = r"memory\adjTable"
+
+            try:
+                arcpy.analysis.PolygonNeighbors(
+                    in_features=feature_url.valueAsText,
+                    out_table=temp_adj_table,
+                    in_fields=feature_region_name,
+                    area_overlap="NO_AREA_OVERLAP",
+                    both_sides="BOTH_SIDES",
+                )
+
+                all_fields = arcpy.ListFields(temp_adj_table)
+                pair_fields = [
+                    f.name
+                    for f in all_fields
+                    if f.type != "OID"
+                    and f.name.upper() not in ("AREA", "LENGTH", "NODE_COUNT")
+                ]
+                if len(pair_fields) != 2:
+                    raise RuntimeError(
+                        f"Expected 2 neighbor ID fields, found: {[f.name for f in all_fields]}"
+                    )
+
+                with arcpy.da.SearchCursor(temp_adj_table, pair_fields) as cursor:
+                    pairs = list(cursor)
+            finally:
+                if arcpy.Exists(temp_adj_table):
+                    arcpy.management.Delete(temp_adj_table)
+
+        for source, neighbor in pairs:
+            if source == neighbor:
+                continue
+            u, v = index_of[source], index_of[neighbor]
+            adj_sets[u].add(v)
+            adj_sets[v].add(u)
+
+        adj = [sorted(neighbors) for neighbors in adj_sets]
+
+        # Error if any region has no adjacent regions
         no_adjregions = [i for i, adj_regions in enumerate(adj) if len(adj_regions) == 0]
         if no_adjregions:
             err = "Each Input Feature Region must have at least one adjacent region. See "
-            err += arcpy_extras.row_string(no_adjregions) + ". If using Census geographies, try using TIGER/Line Boundaries."
+            err += (
+                arcpy_extras.row_string(no_adjregions)
+                + ". If using Census geographies, try using TIGER/Line Boundaries."
+            )
             messages.addErrorMessage(err)
             return
 
