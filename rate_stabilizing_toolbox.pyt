@@ -481,9 +481,12 @@ class RST:
         regions = data[data_region_name].unique().tolist()
         num_region = data[data_region_name].nunique()
         if data_ageGrp_id.valueAsText is not None:
-            data = data.sort_values(by = [data_region_name, data_ageGrp_id.valueAsText])
-            age_groups = data[data_ageGrp_id.valueAsText].unique().tolist()
-            num_group = data[data_ageGrp_id.valueAsText].nunique()
+            age_order = {g: i for i, g in enumerate(census.constants.AGE_GROUPS)}
+
+            data["_age_ord"] = data[data_ageGrp_id.valueAsText].map(age_order)
+            data = data.sort_values([data_region_name, "_age_ord"]).drop(columns="_age_ord")
+
+            age_groups = sorted(data[data_ageGrp_id.valueAsText].unique(), key=age_order.get)
         elif num_region != len(data.index):
             data = data.groupby(data_region_name).agg({data_event_name : 'sum', data_pop_name : "sum"})
             messages.addWarningMessage("Repeated Region IDs were detected. Population and Event Counts were aggregated to totals.")
@@ -1310,3 +1313,4 @@ class CDR:
         """This method takes place after outputs are processed and
         added to the display."""
         return
+
